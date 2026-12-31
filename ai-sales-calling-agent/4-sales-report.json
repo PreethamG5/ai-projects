@@ -1,0 +1,115 @@
+{
+ "name": "AI sales agent v19 - 4. Sales report",
+ "nodes": [
+  {
+   "id": "679b6954-394c-43a4-9ec0-7435258cb780",
+   "name": "Run report",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "c6328efe-08a4-43c7-8598-ba2f068258c4",
+   "name": "Read contacts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    220,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "f4b86678-1e5e-40b5-96f0-8b2b16ed28ac",
+   "name": "Read drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    420,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "4f223dc5-512c-44c0-97ed-84d648fbcc9c",
+   "name": "Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    620,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst addDays=n=>new Date(ist.getTime()+n*86400000).toISOString().slice(0,10);\nconst HOT=['Converted','Human now','Human follow-up'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\nconst numbers=(contacts,drafts)=>{contacts=contacts.filter(c=>c.queue!=='Duplicate');\n const n=f=>contacts.filter(f).length,called=c=>Number(c.tries)>0,mailed=c=>Number(c.emailsSent)>0;\n const funnel={contacts:contacts.length,called:n(called),spokeOnPhone:n(c=>called(c)&&!['Retry later','Gave up','Wrong number'].includes(c.queue)),emailed:n(mailed),replied:n(c=>!!c.replyType),interested:n(c=>['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue)),demosBooked:n(c=>c.queue==='Converted'||c.replyType==='meeting'),won:n(c=>c.queue==='Won')};\n const waiting=contacts.filter(c=>HOT.includes(c.queue)&&c.handoffDay&&c.handoffDay<today).map(c=>({name:c.name,phone:c.phone,since:c.handoffDay}));\n const ab={};\n for(const v of ['A','B']){const sent=contacts.filter(c=>c.variant===v&&mailed(c)),rep=sent.filter(c=>!!c.replyType),good=rep.filter(c=>['interested','meeting','question','later'].includes(c.replyType));\n  ab[v]={sent:sent.length,replies:rep.length,goodReplies:good.length,replyRate:sent.length?Math.round(100*rep.length/sent.length)+'%':'-'};}\n const minEach=100,A=ab.A,B=ab.B;let verdict='Too few emails to pick a winner yet. Send about '+minEach+' of each style first.';\n if(A.sent>=minEach&&B.sent>=minEach){const p=(A.goodReplies+B.goodReplies)/(A.sent+B.sent),se=Math.sqrt(p*(1-p)*(1/A.sent+1/B.sent)),z=se?(A.goodReplies/A.sent-B.goodReplies/B.sent)/se:0;\n  verdict=Math.abs(z)<1.96?'No clear winner. The difference could be luck.':z>0?'Style A is better':'Style B is better';}\n const health={unsubscribed:n(c=>c.emailStatus==='unsubscribed'),bounced:n(c=>c.emailStatus==='bounced'),doNotContact:n(c=>c.queue==='Do not contact')};\n const mails=n(mailed),warnings=[];\n if(mails>=20&&health.bounced/mails>0.05)warnings.push('More than 5% of emails bounced. Clean the list before sending more.');\n if(mails>=20&&health.unsubscribed/mails>0.05)warnings.push('More than 5% unsubscribed. Check who you email and what you say.');\n const stuck=drafts.filter(d=>d.status==='sending').length;if(stuck)warnings.push(stuck+' email(s) stopped while sending. Check your Sent folder before trying again.');\n const old=drafts.filter(d=>['waiting approval','check by hand'].includes(d.status)&&d.createdDay&&d.createdDay<addDays(-1)).length;if(old)warnings.push(old+' email(s) have waited more than a day for approval. Open the sales desk.');\n const cant=contacts.find(c=>c.callStatus==='to call'&&/^The call could not be started/.test(c.reason));if(cant)warnings.push('Calls are paused. '+cant.reason+'. They are tried again after an hour.');\n if(waiting.length)warnings.push(waiting.length+' hot lead(s) have waited more than a day for a call.');\n const bySource={};for(const c of contacts){const s=c.source||'unknown',x=bySource[s]=bySource[s]||{leads:0,interested:0,won:0};x.leads++;if(['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue))x.interested++;if(c.queue==='Won')x.won++;}\n const top=k=>{const m={};for(const c of contacts)for(const q of String(c[k]||'').split(' | ').map(x=>x.trim()).filter(Boolean)){const id=q.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();if(!id)continue;m[id]=m[id]||{text:q,people:0};m[id].people++;}return Object.values(m).sort((a,b)=>b.people-a.people).slice(0,15);};\n const draftsBy={};for(const d of drafts)draftsBy[d.status]=(draftsBy[d.status]||0)+1;\n return {funnel,followUpsDueToday:n(c=>c.nextContactDay&&c.nextContactDay<=today&&c.consent==='yes'),hotLeadsWaitingMoreThanADay:waiting,emailStyleTest:{...ab,verdict},bySource,worries:top('objection'),notInFacts:top('gap'),listHealth:health,warnings,drafts:draftsBy};\n};\nreturn [{json:numbers($('Read contacts').all().map(i=>i.json).filter(c=>c.key),$input.all().map(i=>i.json).filter(d=>d.draftId))}];"
+   }
+  }
+ ],
+ "connections": {
+  "Run report": {
+   "main": [
+    [
+     {
+      "node": "Read contacts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read contacts": {
+   "main": [
+    [
+     {
+      "node": "Read drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read drafts": {
+   "main": [
+    [
+     {
+      "node": "Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Kolkata",
+  "errorWorkflow": "__ERRORS__"
+ }
+}

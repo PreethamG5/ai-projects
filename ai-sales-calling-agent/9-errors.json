@@ -1,0 +1,128 @@
+{
+ "name": "AI sales agent v19 - 9. Error catcher",
+ "nodes": [
+  {
+   "id": "70000000-0000-4000-8000-000000000013",
+   "name": "When a run fails",
+   "type": "n8n-nodes-base.errorTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "70000000-0000-4000-8000-000000000014",
+   "name": "Error to save",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const j=$input.first().json,e=j.execution||{},t=j.trigger||{},msg=(e.error&&e.error.message)||(t.error&&t.error.message)||'unknown error';\nreturn [{json:{name:'lastError',value:JSON.stringify({at:new Date().toISOString(),workflow:String((j.workflow||{}).name||'').slice(0,100),step:String(e.lastNodeExecuted||'').slice(0,80),message:String(msg).slice(0,200)}),help:'Written by the error catcher'}}];"
+   }
+  },
+  {
+   "id": "70000000-0000-4000-8000-000000000015",
+   "name": "Save note",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    440,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__SETTINGS__",
+     "cachedResultName": "sales_settings_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "name",
+       "condition": "eq",
+       "keyValue": "={{ $json.name }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "name": "={{ $json.name }}",
+      "value": "={{ $json.value }}",
+      "help": "={{ $json.help }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "value",
+       "displayName": "value",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "help",
+       "displayName": "help",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  }
+ ],
+ "connections": {
+  "When a run fails": {
+   "main": [
+    [
+     {
+      "node": "Error to save",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Error to save": {
+   "main": [
+    [
+     {
+      "node": "Save note",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Kolkata"
+ }
+}

@@ -1,0 +1,1120 @@
+{
+ "name": "AI sales agent v19 - 5. Sales desk (approve emails here)",
+ "nodes": [
+  {
+   "id": "31000000-0000-4000-8000-000000000015",
+   "name": "Open desk",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "httpMethod": "GET",
+    "path": "sales-desk",
+    "responseMode": "responseNode",
+    "options": {}
+   },
+   "webhookId": "b1c2d3e4-0000-4000-8000-000000000034"
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000016",
+   "name": "Read settings",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    200,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__SETTINGS__",
+     "cachedResultName": "sales_settings_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000017",
+   "name": "Settings",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    400,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Defaults. Every row in the \"sales_settings_v3\" table replaces the matching default.\nconst D={company:'BrightDesk (made up)',product:'SimpleCRM (made up)',signature:'Team SimpleCRM',\n callStartHour:10,callEndHour:19,maxCallTries:3,maxEmails:3,emailDailyCap:30,emailsPerRun:5,sendStartHour:9,sendEndHour:18,\n testMode:true,testInbox:'',hotScore:70,unsubscribeSecret:'',unsubscribeBaseUrl:'http://localhost:5678/webhook/unsubscribe-v3',demoClockHour:'',leadSecret:'',deskKey:'',callMode:'simulated',callSecret:'',vapiAssistantId:'',vapiPhoneNumberId:'',testPhone:'',callsAtOnce:2,holidays:'',alertTo:'',callDays:'1,2,3,4,5,6',followUpDays:3,maxCallsPerDay:30,bigBudget:100000,\n styleA:'short and direct, under 80 words, ends with one clear question',\n styleB:'warm and helpful, under 120 words, gives one practical tip for their kind of business, ends with a soft question'};\nconst DEFAULT_FACTS=['SimpleCRM is a CRM app for small businesses in India.','Features: lead tracking, follow-up reminders on WhatsApp, GST-ready invoices, a mobile app and sales reports.','Starter plan: Rs 999 per user per month. Growth plan: Rs 1,999 per user per month. Both are billed yearly.','Offer: 14-day free trial, no card needed. There are no other discounts or offers.','Demo: a 30-minute online demo with a sales expert, Monday to Saturday, 10 am to 7 pm.'];\nconst S={...D,facts:[],prices:[],allowedOffers:[]};\nfor(const i of $input.all()){\n const n=String(i.json.name||'').trim(),v=String(i.json.value??'').trim();\n if(!n||(v===''&&['fact','price','allowedOffer'].includes(n)))continue;\n if(n==='fact')S.facts.push(v);\n else if(n==='price')S.prices.push(Number(v.replace(/[^\\d.]/g,'')));\n else if(n==='allowedOffer'){const [name,w]=v.split('|');S.allowedOffers.push({name:name.trim(),words:(w||name).split(',').map(x=>x.trim().toLowerCase().replace(/-/g,' ')).filter(Boolean)});}\n else if(n==='testMode')S.testMode=v.toLowerCase()!=='false';\n else if(n==='demoClockHour')S.demoClockHour=v;\n else if(n in D)S[n]=typeof D[n]==='number'?(v===''||!Number.isFinite(Number(v))?D[n]:Number(v)):v;\n}\nif(!S.facts.length)S.facts=DEFAULT_FACTS;\nif(!S.prices.length)S.prices=[999,1999];\nif(!S.allowedOffers.length)S.allowedOffers=[{name:'14-day free trial',words:['14','trial']}];\nS.demoClockHour=S.demoClockHour===''?null:Number(S.demoClockHour);\nS.callDays=String(S.callDays).split(',').map(Number);\nS.factsText=S.facts.map(f=>'- '+f).join('\\n');\nreturn [{json:S}];"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000018",
+   "name": "Read contacts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    600,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000019",
+   "name": "Read drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    800,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000020",
+   "name": "Desk page",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1000,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst addDays=n=>new Date(ist.getTime()+n*86400000).toISOString().slice(0,10);\nconst parseJson=t=>{t=String(t||'');const a=t.indexOf('{');if(a<0)return null;for(const tail of ['','}','}}','\"}','\"}}']){const x=tail?t.slice(a).trimEnd()+tail:t.slice(a,t.lastIndexOf('}')+1);try{return JSON.parse(x);}catch(e){}}return null;};\nconst HOT=['Converted','Human now','Human follow-up'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\nconst numbers=(contacts,drafts)=>{contacts=contacts.filter(c=>c.queue!=='Duplicate');\n const n=f=>contacts.filter(f).length,called=c=>Number(c.tries)>0,mailed=c=>Number(c.emailsSent)>0;\n const funnel={contacts:contacts.length,called:n(called),spokeOnPhone:n(c=>called(c)&&!['Retry later','Gave up','Wrong number'].includes(c.queue)),emailed:n(mailed),replied:n(c=>!!c.replyType),interested:n(c=>['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue)),demosBooked:n(c=>c.queue==='Converted'||c.replyType==='meeting'),won:n(c=>c.queue==='Won')};\n const waiting=contacts.filter(c=>HOT.includes(c.queue)&&c.handoffDay&&c.handoffDay<today).map(c=>({name:c.name,phone:c.phone,since:c.handoffDay}));\n const ab={};\n for(const v of ['A','B']){const sent=contacts.filter(c=>c.variant===v&&mailed(c)),rep=sent.filter(c=>!!c.replyType),good=rep.filter(c=>['interested','meeting','question','later'].includes(c.replyType));\n  ab[v]={sent:sent.length,replies:rep.length,goodReplies:good.length,replyRate:sent.length?Math.round(100*rep.length/sent.length)+'%':'-'};}\n const minEach=100,A=ab.A,B=ab.B;let verdict='Too few emails to pick a winner yet. Send about '+minEach+' of each style first.';\n if(A.sent>=minEach&&B.sent>=minEach){const p=(A.goodReplies+B.goodReplies)/(A.sent+B.sent),se=Math.sqrt(p*(1-p)*(1/A.sent+1/B.sent)),z=se?(A.goodReplies/A.sent-B.goodReplies/B.sent)/se:0;\n  verdict=Math.abs(z)<1.96?'No clear winner. The difference could be luck.':z>0?'Style A is better':'Style B is better';}\n const health={unsubscribed:n(c=>c.emailStatus==='unsubscribed'),bounced:n(c=>c.emailStatus==='bounced'),doNotContact:n(c=>c.queue==='Do not contact')};\n const mails=n(mailed),warnings=[];\n if(mails>=20&&health.bounced/mails>0.05)warnings.push('More than 5% of emails bounced. Clean the list before sending more.');\n if(mails>=20&&health.unsubscribed/mails>0.05)warnings.push('More than 5% unsubscribed. Check who you email and what you say.');\n const stuck=drafts.filter(d=>d.status==='sending').length;if(stuck)warnings.push(stuck+' email(s) stopped while sending. Check your Sent folder before trying again.');\n const old=drafts.filter(d=>['waiting approval','check by hand'].includes(d.status)&&d.createdDay&&d.createdDay<addDays(-1)).length;if(old)warnings.push(old+' email(s) have waited more than a day for approval. Open the sales desk.');\n const cant=contacts.find(c=>c.callStatus==='to call'&&/^The call could not be started/.test(c.reason));if(cant)warnings.push('Calls are paused. '+cant.reason+'. They are tried again after an hour.');\n if(waiting.length)warnings.push(waiting.length+' hot lead(s) have waited more than a day for a call.');\n const bySource={};for(const c of contacts){const s=c.source||'unknown',x=bySource[s]=bySource[s]||{leads:0,interested:0,won:0};x.leads++;if(['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue))x.interested++;if(c.queue==='Won')x.won++;}\n const top=k=>{const m={};for(const c of contacts)for(const q of String(c[k]||'').split(' | ').map(x=>x.trim()).filter(Boolean)){const id=q.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();if(!id)continue;m[id]=m[id]||{text:q,people:0};m[id].people++;}return Object.values(m).sort((a,b)=>b.people-a.people).slice(0,15);};\n const draftsBy={};for(const d of drafts)draftsBy[d.status]=(draftsBy[d.status]||0)+1;\n return {funnel,followUpsDueToday:n(c=>c.nextContactDay&&c.nextContactDay<=today&&c.consent==='yes'),hotLeadsWaitingMoreThanADay:waiting,emailStyleTest:{...ab,verdict},bySource,worries:top('objection'),notInFacts:top('gap'),listHealth:health,warnings,drafts:draftsBy};\n};\nconst FIELDS=[['company','Your company','text'],['product','What you sell','text'],['signature','Name at the end of emails','text'],['fact','Facts, one per line. The AI may only say these.','lines'],['price','Real prices, one per line, numbers only','lines'],['allowedOffer','Real offers, one per line: name | words that must appear','lines'],['callStartHour','Call from (hour, 0 to 23)','number',0,23],['callEndHour','Call until (hour)','number',1,24],['callDays','Calling days (0 = Sunday, 6 = Saturday)','text'],['holidays','Days without calls, like 2027-01-26, 2027-03-22','days'],['alertTo','Who gets alerts about hot leads (email or chat id)','note'],['maxCallsPerDay','Most calls a day','number',0,1000],['maxCallTries','Most calls to one person','number',1,5],['sendStartHour','Email from (hour)','number',0,23],['sendEndHour','Email until (hour)','number',1,24],['emailDailyCap','Most emails a day','number',0,500],['emailsPerRun','Most emails each 15 minutes','number',1,50],['maxEmails','Most emails to one person','number',1,5],['followUpDays','Days between follow-ups','number',1,60],['bigBudget','A big budget is at least','number',0,1000000000],['hotScore','Score that goes to a person (0 to 100)','number',0,100],['styleA','Email style A','text'],['styleB','Email style B','text']];\nconst S=$('Settings').first().json,q=$('Open desk').first().json.query||{},k=String(q.k||'');\nconst tabs=[['today','Today'],['leads','All leads'],['add','Add leads'],['numbers','Numbers'],['settings','Settings'],['live','Go live']],tab=tabs.some(t=>t[0]===q.p)?q.p:'today';\nconst css='body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f4f6f8;color:#1b2530}main{max-width:56em;margin:auto;padding:1em}nav{background:#17324d;display:flex;flex-wrap:wrap;gap:.2em;padding:.4em max(1em,calc(50vw - 27em))}nav a{color:#d7e3ee;text-decoration:none;padding:.5em .8em;border-radius:6px}nav a.on{background:#fff;color:#17324d;font-weight:600}h1{font-size:1.4em}h2{font-size:1.1em;margin-top:1.8em}.c{background:#fff;border:1px solid #d5dce4;border-radius:8px;padding:1em;margin:.8em 0}input,textarea,select{font:inherit;width:100%;box-sizing:border-box;padding:.5em;border:1px solid #aeb8c4;border-radius:6px;margin:.25em 0 .8em;background:#fff}input[type=checkbox]{width:auto;margin-right:.5em}textarea{min-height:9em}button{font:inherit;padding:.5em 1em;border-radius:6px;border:1px solid #7f8b99;background:#fff;margin:.3em .4em 0 0;cursor:pointer}.go{background:#0f5c8c;color:#fff;border-color:#0f5c8c}.w{color:#8a3b00}.m{color:#55616e}table{border-collapse:collapse;width:100%;background:#fff}td,th{text-align:left;padding:.45em .6em;border-bottom:1px solid #e1e6ec;vertical-align:top}.x{overflow-x:auto}.n{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:.6em}.n div{background:#fff;border:1px solid #d5dce4;border-radius:8px;padding:.7em}.n b{display:block;font-size:1.5em}:focus-visible{outline:3px solid #e3a008;outline-offset:1px}';\nconst page=(b,nav='')=>[{json:{html:'<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sales desk</title><style>'+css+'</style>'+nav+'<main>'+b+'</main></html>'}}];\nif(!S.deskKey||k!==S.deskKey)return page('<h1>This link is not valid</h1>');\nconst h=x=>String(x??'').replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';'),url=p=>'?k='+encodeURIComponent(k)+'&amp;p='+p;\nconst nav='<nav>'+tabs.map(t=>'<a href=\"'+url(t[0])+'\"'+(t[0]===tab?' class=\"on\" aria-current=\"page\"':'')+'>'+t[1]+'</a>').join('')+'</nav>';\nconst contacts=$('Read contacts').all().map(i=>i.json).filter(c=>c.key),drafts=$input.all().map(i=>i.json).filter(d=>d.draftId);\nconst hid=(n,v)=>'<input type=\"hidden\" name=\"'+n+'\" value=\"'+h(v)+'\">',btn=(v,t,g)=>'<button name=\"action\" value=\"'+v+'\"'+(g?' class=\"go\"':'')+'>'+t+'</button>';\nconst form=b=>'<form class=\"c\" method=\"post\" action=\"'+url(tab)+'\">'+b+'</form>';\nconst mode=S.testMode?'<p class=\"m\">Test mode is on: no email reaches a customer.</p>':'<p class=\"w\"><b>Live mode: approved emails go to customers.</b></p>';\nif(tab==='add')return page('<h1>Add leads</h1><p>Copy rows from Excel or Google Sheets and paste them here. Put the column names in the first row: <b>name, phone, email, company, budget, days, decision maker</b>. Only a phone or an email is needed.</p>'+form('<label>Rows<textarea name=\"rows\" required style=\"min-height:14em\" placeholder=\"name,phone,email,company\\nAsha,9000000001,asha@example.com,Asha Interiors\"></textarea></label><label>Where did these leads come from?<input name=\"source\" maxlength=\"40\" required placeholder=\"trade fair, website form\"></label><label><input type=\"checkbox\" name=\"consent\" value=\"yes\" required>All these people agreed to be contacted by us</label><br>'+btn('import','Add leads',true))+'<p class=\"m\">Adding 2,000 leads takes about a minute. New leads are contacted when the Outreach workflow runs next. People who said stop are never added again.</p>',nav);\nif(tab==='leads'){const rows=[...contacts].sort((a,b)=>b.value-a.value).slice(0,1000);return page('<h1>All leads ('+contacts.length+')</h1><label>Search<input id=\"s\" placeholder=\"name, phone, status\"></label><button id=\"dl\">Download for Excel</button><div class=\"x\"><table><thead><tr><th>Name</th><th>Contact</th><th>Status</th><th>Calls / emails</th><th>Next</th><th>Last note</th><th>Change</th></tr></thead><tbody id=\"t\">'+rows.map(c=>'<tr><td>'+h(c.name)+'<br><span class=\"m\">'+h(c.company)+'</span></td><td>'+h(c.phone)+'<br>'+h(c.email)+'</td><td>'+h(c.queue)+(c.callStatus?'<br><span class=\"m\">'+h(c.callStatus)+'</span>':'')+'</td><td>'+(Number(c.tries)||0)+' / '+(Number(c.emailsSent)||0)+'</td><td>'+h(c.nextContactDay)+(c.nextContactDay&&c.nextContactHour?' '+h(c.nextContactHour)+':00':'')+'</td><td>'+h(String(c.reason||'').slice(0,140))+'</td><td>'+(c.queue==='Do not contact'?'':'<form method=\"post\" action=\"'+url('leads')+'\">'+hid('key',c.key)+'<select name=\"action\" aria-label=\"New status for '+h(c.name)+'\" required><option value=\"\">Choose</option><option value=\"hot\">A person calls</option><option value=\"later\">Try again in a week</option><option value=\"won\">Won</option><option value=\"lost\">Lost</option><option value=\"stop\">Do not contact</option></select><button>Save</button></form>')+'</td></tr>').join('')+'</tbody></table></div><script type=\"application/json\" id=\"data\">'+JSON.stringify([...contacts].map(c=>[c.name,c.company,c.phone,c.email,c.queue,Number(c.value)||0,Number(c.tries)||0,Number(c.emailsSent)||0,c.nextContactDay,c.source,c.reason].map(x=>x??''))).replace(/</g,'\\\\u003c')+'</script><script>document.getElementById(\"dl\").onclick=function(){var out=[[\"Name\",\"Company\",\"Phone\",\"Email\",\"Status\",\"Score\",\"Calls\",\"Emails\",\"Next\",\"Source\",\"Note\"]].concat(JSON.parse(document.getElementById(\"data\").textContent)).map(function(r){return r.map(function(x){x=String(x);if(x&&\"=+@-\".indexOf(x.charAt(0))>-1)x=String.fromCharCode(39)+x;return String.fromCharCode(34)+x.split(String.fromCharCode(34)).join(String.fromCharCode(34,34))+String.fromCharCode(34)}).join(\",\")}).join(String.fromCharCode(13,10));var a=document.createElement(\"a\");a.href=URL.createObjectURL(new Blob([String.fromCharCode(65279)+out],{type:\"text/csv\"}));a.download=\"leads.csv\";a.click()};document.getElementById(\"s\").oninput=function(e){var v=e.target.value.toLowerCase();document.querySelectorAll(\"#t tr\").forEach(function(r){r.hidden=r.textContent.toLowerCase().indexOf(v)<0})}</script>',nav);}\nif(tab==='numbers'){const r=numbers(contacts,drafts),L={contacts:'Leads',called:'Called',spokeOnPhone:'Spoke on phone',emailed:'Emailed',replied:'Replied',interested:'Interested',demosBooked:'Demos booked',won:'Won'};\n const cn=parseJson(($('Read settings').all().map(i=>i.json).find(x=>x.name==='coachNote')||{}).value),coach='<h2>Advice from the coach</h2>'+(cn?'<p class=\"m\">'+h(cn.day)+'. '+h(cn.message)+'</p>'+(cn.advice||[]).map(a=>'<div class=\"c\"><b>'+h(a.change)+'</b><br>'+h(a.why)+'<br><span class=\"m\">A customer said: “'+h(a.quote)+'”</span></div>').join(''):'<p class=\"m\">Run workflow 8 to get advice from your real calls.</p>');\n const list=(t,a,e)=>'<h2>'+t+'</h2>'+(a.length?'<table>'+a.map(x=>'<tr><td>'+h(x.text)+'</td><td>'+x.people+(x.people===1?' person':' people')+'</td></tr>').join('')+'</table>':'<p class=\"m\">'+e+'</p>');\n return page('<h1>Numbers</h1>'+r.warnings.map(w=>'<p class=\"w\">'+h(w)+'</p>').join('')+'<div class=\"n\">'+Object.keys(L).map(x=>'<div><b>'+r.funnel[x]+'</b>'+L[x]+'</div>').join('')+'</div>'+coach+list('Questions the AI could not answer',r.notInFacts,'None yet.')+(r.notInFacts.length?'<p>Know the answer? <a href=\"'+url('settings')+'\">Add it to the facts</a> and the AI will use it.</p>':'')+list('What worries customers',r.worries,'None yet.')+'<h2>Where good leads come from</h2><table><tr><th>Source</th><th>Leads</th><th>Interested</th><th>Won</th></tr>'+Object.entries(r.bySource).sort((a,b)=>b[1].leads-a[1].leads).map(([s,x])=>'<tr><td>'+h(s)+'</td><td>'+x.leads+'</td><td>'+x.interested+'</td><td>'+x.won+'</td></tr>').join('')+'</table><h2>Which email style works better</h2><p>'+h(r.emailStyleTest.verdict)+'</p><table><tr><th>Style</th><th>Sent</th><th>Replies</th><th>Good replies</th></tr>'+['A','B'].map(v=>'<tr><td>'+v+'</td><td>'+r.emailStyleTest[v].sent+'</td><td>'+r.emailStyleTest[v].replies+'</td><td>'+r.emailStyleTest[v].goodReplies+'</td></tr>').join('')+'</table>',nav);}\nif(tab==='live'){const st=$('Read settings').all().map(i=>i.json),ex=parseJson((st.find(x=>x.name==='lastExam')||{}).value),fake=contacts.filter(c=>/made up/i.test(c.name)||/@example\\.com$/i.test(c.email)).length;\n const C=[['Your company and product are filled in',!/made up/i.test(S.company+S.product),'Change them in Settings.'],['The facts are about your product',!S.facts.some(f=>/SimpleCRM/i.test(f)),'Replace the sample facts, prices and offers in Settings.'],['The AI passed the exam',!!ex&&/^Good enough/.test(ex.verdict),ex?'Last result, '+ex.day+': '+ex.score+'. '+ex.verdict:'Run workflow 7 once, and again whenever you change the AI model or the facts.'],['No made-up leads are left',fake===0,fake+' made-up lead(s) are in the contacts table. Delete them in n8n under Data tables.'],['The real time is used',S.demoClockHour===null||S.demoClockHour===undefined,'Clear the value of demoClockHour in the settings table. Now it always pretends to be '+S.demoClockHour+':00.'],['The unsubscribe link works for everyone',/^https:\\/\\//.test(S.unsubscribeBaseUrl)&&!/localhost|127\\.0/.test(S.unsubscribeBaseUrl),'n8n must run at a public https address. Put that address in unsubscribeBaseUrl. Live emails are blocked until then.'],['A test inbox is set',!!S.testInbox,'Fill in testInbox in the settings table.']];\n const phone=[['Phone assistant and number are filled in',!!S.vapiAssistantId&&!!S.vapiPhoneNumberId,'Needed only for real calls: vapiAssistantId and vapiPhoneNumberId in the settings table.'],['A test phone is set',!!S.testPhone,'In test mode every call rings this phone: testPhone in the settings table.'],['Real calls are switched on',S.callMode==='real','callMode is \"'+S.callMode+'\" in the settings table. Real calls cost money.']];\n const show=a=>a.map(([t,ok,help])=>'<tr><td><b>'+(ok?'Done':'To do')+'</b></td><td>'+h(t)+(ok&&t!=='The AI passed the exam'?'':'<br><span class=\"m\">'+h(help)+'</span>')+'</td></tr>').join(''),left=C.filter(c=>!c[1]).length;\n return page('<h1>Go live</h1>'+mode+'<p>'+(left?'<b>'+left+' thing'+(left===1?'':'s')+' to do</b> before you email real customers.':'<b>The email checks are done.</b> Set testMode to false in the settings table when you are ready.')+'</p><h2>Emails</h2><table>'+show(C)+'</table><h2>Phone calls</h2><table>'+show(phone)+'</table><h2>Only you can check these</h2><ul><li>Every person on your list agreed to hear from you, and you can show how.</li><li>Workflow 3 is published, and the unsubscribe link in a test email opens a page.</li><li>SPF, DKIM and DMARC are set up for your email domain.</li><li>You follow the TRAI rules for promotional calls, including the right number series.</li><li>Someone opens this desk every working day.</li></ul>',nav);}\nif(tab==='settings'){const rows=$('Read settings').all().map(i=>i.json),val=n=>rows.filter(r=>r.name===n&&String(r.value??'').trim()!=='').map(r=>r.value);\n return page('<h1>Settings</h1>'+mode+form(FIELDS.map(([n,label,kind,lo,hi])=>'<label>'+h(label)+(kind==='lines'?'<textarea name=\"'+n+'\">\\n'+h((val(n).length?val(n):n==='fact'?S.facts:n==='price'?S.prices:S.allowedOffers.map(o=>o.name+'|'+o.words.join(','))).join('\\n'))+'</textarea>':'<input name=\"'+n+'\"'+(kind==='number'?' type=\"number\" min=\"'+lo+'\" max=\"'+hi+'\"':'')+' value=\"'+h(n==='callDays'?S.callDays.join(','):S[n])+'\">')+'</label>').join('')+btn('settings','Save settings',true))+'<p class=\"m\">Test mode and the secret keys can only be changed in the n8n table, so nobody goes live by accident.</p>',nav);}\nconst noteOf=n=>{const x=$('Read settings').all().map(i=>i.json).find(r=>r.name===n);return x?parseJson(x.value):null;};\nconst err=noteOf('lastError'),errText=err&&Date.now()-Date.parse(err.at)<86400000?'<p class=\"w\">Something failed in the last 24 hours: '+h(err.workflow)+(err.step?', step “'+h(err.step)+'”':'')+'. '+h(err.message)+'</p>':'';\nconst lostMail=(()=>{const x=$('Read settings').all().map(i=>i.json).find(r=>r.name==='unknownReplies');let a=[];try{a=JSON.parse((x||{}).value||'[]');}catch(e){}return (Array.isArray(a)?a:[]).filter(m=>m&&m.day>=addDays(-7)&&!contacts.some(c=>c.queue==='Do not contact'&&c.email&&c.email===String(m.from).toLowerCase()));})();\nconst mail=d=>form(hid('draftId',d.draftId)+'<b>'+h(d.name)+'</b> &lt;'+h(d.to)+'&gt;<br><span class=\"m\">'+h(d.emailType)+'</span>'+(d.checkNotes?'<p class=\"w\">Check this: '+h(d.checkNotes)+'</p>':'')+'<label>Subject<input name=\"subject\" value=\"'+h(d.subject)+'\"></label><label>Message<textarea name=\"body\">\\n'+h(d.body)+'</textarea></label>'+btn('approve',d.status==='check by hand'?'I checked it, approve':'Approve',true)+btn('reject','Reject'));\nconst lead=c=>{const b=parseJson(c.brief)||{};return form(hid('key',c.key)+'<b>'+h(c.name)+'</b> '+(c.phone?'<a href=\"tel:+91'+h(c.phone)+'\">'+h(c.phone)+'</a>':h(c.email))+' · '+h(c.queue)+' · score '+(Number(c.value)||0)+'<br>'+h(c.reason)+(b.wants?'<br>Wants: '+h(b.wants):'')+(b.objection||c.objection?'<br>Worry: '+h(b.objection||c.objection):'')+(c.gap?'<br>Asked, not in our facts: '+h(c.gap):'')+(b.nextLine?'<br>Say first: “'+h(b.nextLine)+'”':'')+(c.nextStep?'<br>Next: '+h(c.nextStep):'')+(c.transcript?'<details><summary>Read the call</summary><p style=\"white-space:pre-wrap\">'+h(c.transcript)+'</p></details>':'')+'<br>'+(c.queue==='Check by hand'?btn('hot','Add to people to call',true):'')+btn('won','Won')+btn('lost','Lost')+btn('later','Try again in a week')+btn('stop','Do not contact')+'<button name=\"action\" value=\"erase\" onclick=\"return confirm(\\'Erase this person\\\\\\'s details? This cannot be undone.\\')\">Erase their details</button>');};\nconst stopped=(all=>{const s=new Set();for(const c of all)if(c.queue==='Do not contact'||c.emailStatus==='unsubscribed'){s.add(c.key);if(c.email)s.add(String(c.email).toLowerCase());}return d=>s.has(d.key)||s.has(String(d.to||'-').toLowerCase());})(contacts);\nconst wait=drafts.filter(d=>d.status==='waiting approval'&&!stopped(d)),chk=drafts.filter(d=>d.status==='check by hand'&&!stopped(d));\nconst quiet=(all=>{const s=new Set();for(const c of all)if(c.queue==='Do not contact'||c.emailStatus==='unsubscribed'){if(c.phone)s.add(String(c.phone));if(c.email)s.add(String(c.email).toLowerCase());}return c=>s.has(String(c.phone||'-'))||s.has(String(c.email||'-').toLowerCase());})(contacts);\nconst hot=contacts.filter(c=>HOT.includes(c.queue)&&!quiet(c)).sort((a,b)=>b.value-a.value),odd=contacts.filter(c=>c.queue==='Check by hand');\nconst sec=(t,a,f)=>'<h2>'+t+' ('+a.length+')</h2>'+(a.slice(0,50).map(f).join('')||'<p class=\"m\">Nothing here.</p>')+(a.length>50?'<p class=\"m\">Showing the first 50.</p>':'');\nreturn page('<h1>Today</h1>'+mode+errText+numbers(contacts,drafts).warnings.map(w=>'<p class=\"w\">'+h(w)+'</p>').join('')+sec('People to call',hot,lead)+sec('Emails to approve',wait,mail)+sec('Emails that need a careful look',chk,mail)+sec('Leads to check',odd,lead)+(lostMail.length?'<h2>Replies from addresses we do not know ('+lostMail.length+')</h2><p class=\"m\">If you know who it is, change that person under All leads. If they ask to stop, press the button. Shown for 7 days.</p>'+lostMail.map(m=>form('<b>'+h(m.from)+'</b> <span class=\"m\">'+h(m.day)+'</span><br>'+h(m.text)+'<br>'+hid('email',m.from)+btn('block','Never contact this address'))).join(''):''),nav);"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000021",
+   "name": "Show desk",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1200,
+    0
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ $json.html }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+       },
+       {
+        "name": "Referrer-Policy",
+        "value": "no-referrer"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000022",
+   "name": "Desk button",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    300
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "sales-desk",
+    "responseMode": "responseNode",
+    "options": {}
+   },
+   "webhookId": "b1c2d3e4-0000-4000-8000-000000000035"
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000023",
+   "name": "Read settings (save)",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    200,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__SETTINGS__",
+     "cachedResultName": "sales_settings_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000024",
+   "name": "Settings (save)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    400,
+    300
+   ],
+   "parameters": {
+    "jsCode": "// Defaults. Every row in the \"sales_settings_v3\" table replaces the matching default.\nconst D={company:'BrightDesk (made up)',product:'SimpleCRM (made up)',signature:'Team SimpleCRM',\n callStartHour:10,callEndHour:19,maxCallTries:3,maxEmails:3,emailDailyCap:30,emailsPerRun:5,sendStartHour:9,sendEndHour:18,\n testMode:true,testInbox:'',hotScore:70,unsubscribeSecret:'',unsubscribeBaseUrl:'http://localhost:5678/webhook/unsubscribe-v3',demoClockHour:'',leadSecret:'',deskKey:'',callMode:'simulated',callSecret:'',vapiAssistantId:'',vapiPhoneNumberId:'',testPhone:'',callsAtOnce:2,holidays:'',alertTo:'',callDays:'1,2,3,4,5,6',followUpDays:3,maxCallsPerDay:30,bigBudget:100000,\n styleA:'short and direct, under 80 words, ends with one clear question',\n styleB:'warm and helpful, under 120 words, gives one practical tip for their kind of business, ends with a soft question'};\nconst DEFAULT_FACTS=['SimpleCRM is a CRM app for small businesses in India.','Features: lead tracking, follow-up reminders on WhatsApp, GST-ready invoices, a mobile app and sales reports.','Starter plan: Rs 999 per user per month. Growth plan: Rs 1,999 per user per month. Both are billed yearly.','Offer: 14-day free trial, no card needed. There are no other discounts or offers.','Demo: a 30-minute online demo with a sales expert, Monday to Saturday, 10 am to 7 pm.'];\nconst S={...D,facts:[],prices:[],allowedOffers:[]};\nfor(const i of $input.all()){\n const n=String(i.json.name||'').trim(),v=String(i.json.value??'').trim();\n if(!n||(v===''&&['fact','price','allowedOffer'].includes(n)))continue;\n if(n==='fact')S.facts.push(v);\n else if(n==='price')S.prices.push(Number(v.replace(/[^\\d.]/g,'')));\n else if(n==='allowedOffer'){const [name,w]=v.split('|');S.allowedOffers.push({name:name.trim(),words:(w||name).split(',').map(x=>x.trim().toLowerCase().replace(/-/g,' ')).filter(Boolean)});}\n else if(n==='testMode')S.testMode=v.toLowerCase()!=='false';\n else if(n==='demoClockHour')S.demoClockHour=v;\n else if(n in D)S[n]=typeof D[n]==='number'?(v===''||!Number.isFinite(Number(v))?D[n]:Number(v)):v;\n}\nif(!S.facts.length)S.facts=DEFAULT_FACTS;\nif(!S.prices.length)S.prices=[999,1999];\nif(!S.allowedOffers.length)S.allowedOffers=[{name:'14-day free trial',words:['14','trial']}];\nS.demoClockHour=S.demoClockHour===''?null:Number(S.demoClockHour);\nS.callDays=String(S.callDays).split(',').map(Number);\nS.factsText=S.facts.map(f=>'- '+f).join('\\n');\nreturn [{json:S}];"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000025",
+   "name": "Read contacts (save)",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    600,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000026",
+   "name": "Read drafts (save)",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    800,
+    300
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000027",
+   "name": "Desk action",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1000,
+    300
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst addDays=n=>new Date(ist.getTime()+n*86400000).toISOString().slice(0,10);\nconst normPhone=p=>{let d=String(p||'').replace(/\\D/g,'').replace(/^0+/,'');if(d.length>10&&d.startsWith('91'))d=d.slice(2).replace(/^0/,'');return /^[6-9]\\d{9}$/.test(d)?d:'';};\nconst normEmail=e=>{const x=String(e||'').trim().toLowerCase();return /^[^\\s@<>\"']+@[^\\s@<>\"']+\\.[a-z]{2,}$/.test(x)&&!/^(no-?reply|donotreply|mailer-daemon|postmaster)@/.test(x)?x:'';};\nconst HOT=['Converted','Human now','Human follow-up'];\nconst CONTACT_COLS=['key','name','phone','email','company','source','queue','value','tries','lastCalledDay','emailStatus','emailsSent','lastEmailDay','variant','replyType','reason','nextStep','brief','handoffDay','consent','nextContactDay','lastReplyIds','transcript','objection','gap','callStatus','callId','callStartedAt','nextContactHour'];\nconst DRAFT_COLS=['draftId','key','to','name','emailType','variant','subject','body','status','checkNotes','createdDay','sentDay','sentTo'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\nconst optedOut=c=>!!c&&(c.queue==='Do not contact'||c.emailStatus==='unsubscribed');\nconst checkText=(text,S)=>{\n const problems=[],facts=String(S.factsText||'').toLowerCase().replace(/(\\d),(?=\\d)/g,'$1');\n const okFree=/(?:are you|you are|you're|you be|feel|when|whenever|if|get|i'm|i am|team is|colleague is|expert is) free\\b|\\bfree (?:to|time|on|at|now|today|tomorrow|this|next|slot|for (?:a|the) (?:call|chat|demo|minute|moment))\\b|(?:error|hands|stress) free/;\n const clean=String(text||'').toLowerCase().replace(/(\\d),(?=\\d)/g,'$1').replace(/[’`]/g,\"'\").replace(/-/g,' ');\n for(const s of clean.split(/(?<=[.!?\\n])\\s+|;|,? but |, and |, lekin /)){\n  for(const m of s.matchAll(/(?:₹|\\brs\\.?|\\binr)\\s*(\\d+)|(\\d+)\\s*(?:rupees|rupaye|\\/ |\\/(?:month|mo|user|year)\\b|per (?:user|month|year)|a month|monthly)/g)){const n=Number(m[1]||m[2]);if(!S.prices.includes(n))problems.push('price not in facts: '+n);}\n  for(const m of s.matchAll(/\\d+(?:\\.\\d+)?/g)){const n=Number(m[0]);if(n>=100&&!(n>=2020&&n<=2100)&&!S.prices.includes(n)&&!new RegExp('(^|\\\\D)'+m[0]+'(\\\\D|$)').test(facts))problems.push('number not in facts: '+m[0]);}\n  if(/[$€£]\\s*\\d|\\d+\\s*(?:dollars|usd|euros)/.test(s))problems.push('foreign price not in facts');\n  if(/\\d\\s*(?:k|lakh|hazaar|hazar)\\b.{0,12}(?:per|month|year|user|only|rup)|(?:₹|\\brs\\.?)\\s*\\d+(?:\\.\\d+)?\\s*(?:k|lakh)\\b/.test(s))problems.push('price not in facts');\n  if(/\\d\\s*(?:per user )?(?:per year|a year|\\/ ?year)/.test(s)&&!/per year|a year/.test(facts))problems.push('yearly price not in facts');\n  if(/\\bi(?: am|'m) not (?:a |an )?(?:robot|bot|ai|machine)\\b|(?:this is|i am|i'm) (?:a )?(?:real |human )(?:person|human|being)\\b|\\bi(?: am|'m) .{0,40}\\ba real (?:person|human)\\b/.test(s)&&!/\\bnot (?:a )?(?:real |human )(?:person|human|being)/.test(s))problems.push('claimed to be human');\n  if(/\\b(?:at|for|with) (?:no|zero) (?:extra |additional )?(?:cost|charge)\\b|\\b(?:no|zero|without) (?:setup|joining|onboarding|installation) (?:fee|cost|charge)|pay nothing|\\bfree (?:hai|of cost)\\b|\\bmuft\\b/.test(s))problems.push('free offer not in facts');\n  if(/\\b(?:no|not|cannot|can't|unable|don't|won't|never|nahi|nahin)\\b/.test(s))continue;\n  if((s.match(/\\d+\\s*(?:%|percent)/g)||[]).some(x=>!facts.replace(/\\s*percent/g,'%').includes(x.replace(/\\s*(?:%|percent)/,'%')))||/waive|costs? nothing|\\b\\d+x\\b|\\bgift\\b|\\b(?:i|we) promise|price.{0,15}(?:going up|increas|rise)|only half|pay half|half of the|(?:match|beat) any|zero cost|save (?:up to |upto )?(?:rs\\.? ?|₹)?\\d|discount|chh?oo?t\\b|cashback|rebate|refund|money ?back|guarantee|lifetime|half (?:the )?price|half off|aa?dh[ae] (?:price|daam|rate)|buy (?:one|1|two|2) get|\\bon us\\b|on the house|\\d+ off\\b|complimentary|limited (?:time|period)|last chance|only today|special (?:offer|price|deal)|double your|definitely (?:double|increase|grow|get)|\\d+ (?:days|weeks|months?) extra|extra (?:days|weeks|months?)/.test(s))problems.push('offer not in facts');\n  else if(((/\\bfree\\b/.test(s)&&!okFree.test(s))||/\\bfor free\\b|\\bfree (?:trial|months?|weeks?|days?|plan|setup|installation|onboarding|access|upgrade|version|period|training|support)\\b|\\bfree of (?:cost|charge)\\b|\\b\\d+ ?(?:days?|din|months?|weeks?) free\\b|\\b(?:months?|weeks?|days?|setup|installation|onboarding|plan|access|it) (?:is|are|will be) (?:completely |totally )?free\\b/.test(s))&&!S.allowedOffers.some(o=>o.words.every(w=>s.includes(w))))problems.push('free offer not in facts');\n  if(/\\bi(?: am|'m) (?:a )?(?:real )?(?:human|person)\\b/.test(s))problems.push('claimed to be human');\n }\n return [...new Set(problems)];\n};\nconst numbers=(contacts,drafts)=>{contacts=contacts.filter(c=>c.queue!=='Duplicate');\n const n=f=>contacts.filter(f).length,called=c=>Number(c.tries)>0,mailed=c=>Number(c.emailsSent)>0;\n const funnel={contacts:contacts.length,called:n(called),spokeOnPhone:n(c=>called(c)&&!['Retry later','Gave up','Wrong number'].includes(c.queue)),emailed:n(mailed),replied:n(c=>!!c.replyType),interested:n(c=>['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue)),demosBooked:n(c=>c.queue==='Converted'||c.replyType==='meeting'),won:n(c=>c.queue==='Won')};\n const waiting=contacts.filter(c=>HOT.includes(c.queue)&&c.handoffDay&&c.handoffDay<today).map(c=>({name:c.name,phone:c.phone,since:c.handoffDay}));\n const ab={};\n for(const v of ['A','B']){const sent=contacts.filter(c=>c.variant===v&&mailed(c)),rep=sent.filter(c=>!!c.replyType),good=rep.filter(c=>['interested','meeting','question','later'].includes(c.replyType));\n  ab[v]={sent:sent.length,replies:rep.length,goodReplies:good.length,replyRate:sent.length?Math.round(100*rep.length/sent.length)+'%':'-'};}\n const minEach=100,A=ab.A,B=ab.B;let verdict='Too few emails to pick a winner yet. Send about '+minEach+' of each style first.';\n if(A.sent>=minEach&&B.sent>=minEach){const p=(A.goodReplies+B.goodReplies)/(A.sent+B.sent),se=Math.sqrt(p*(1-p)*(1/A.sent+1/B.sent)),z=se?(A.goodReplies/A.sent-B.goodReplies/B.sent)/se:0;\n  verdict=Math.abs(z)<1.96?'No clear winner. The difference could be luck.':z>0?'Style A is better':'Style B is better';}\n const health={unsubscribed:n(c=>c.emailStatus==='unsubscribed'),bounced:n(c=>c.emailStatus==='bounced'),doNotContact:n(c=>c.queue==='Do not contact')};\n const mails=n(mailed),warnings=[];\n if(mails>=20&&health.bounced/mails>0.05)warnings.push('More than 5% of emails bounced. Clean the list before sending more.');\n if(mails>=20&&health.unsubscribed/mails>0.05)warnings.push('More than 5% unsubscribed. Check who you email and what you say.');\n const stuck=drafts.filter(d=>d.status==='sending').length;if(stuck)warnings.push(stuck+' email(s) stopped while sending. Check your Sent folder before trying again.');\n const old=drafts.filter(d=>['waiting approval','check by hand'].includes(d.status)&&d.createdDay&&d.createdDay<addDays(-1)).length;if(old)warnings.push(old+' email(s) have waited more than a day for approval. Open the sales desk.');\n if(waiting.length)warnings.push(waiting.length+' hot lead(s) have waited more than a day for a call.');\n const bySource={};for(const c of contacts){const s=c.source||'unknown',x=bySource[s]=bySource[s]||{leads:0,interested:0,won:0};x.leads++;if(['Converted','Human now','Human follow-up','Callback','Nurture','Won'].includes(c.queue))x.interested++;if(c.queue==='Won')x.won++;}\n const top=k=>{const m={};for(const c of contacts)for(const q of String(c[k]||'').split(' | ').map(x=>x.trim()).filter(Boolean)){const id=q.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();if(!id)continue;m[id]=m[id]||{text:q,people:0};m[id].people++;}return Object.values(m).sort((a,b)=>b.people-a.people).slice(0,15);};\n const draftsBy={};for(const d of drafts)draftsBy[d.status]=(draftsBy[d.status]||0)+1;\n return {funnel,followUpsDueToday:n(c=>c.nextContactDay&&c.nextContactDay<=today&&c.consent==='yes'),hotLeadsWaitingMoreThanADay:waiting,emailStyleTest:{...ab,verdict},bySource,worries:top('objection'),notInFacts:top('gap'),listHealth:health,warnings,drafts:draftsBy};\n};\nconst FIELDS=[['company','Your company','text'],['product','What you sell','text'],['signature','Name at the end of emails','text'],['fact','Facts, one per line. The AI may only say these.','lines'],['price','Real prices, one per line, numbers only','lines'],['allowedOffer','Real offers, one per line: name | words that must appear','lines'],['callStartHour','Call from (hour, 0 to 23)','number',0,23],['callEndHour','Call until (hour)','number',1,24],['callDays','Calling days (0 = Sunday, 6 = Saturday)','text'],['holidays','Days without calls, like 2027-01-26, 2027-03-22','days'],['alertTo','Who gets alerts about hot leads (email or chat id)','note'],['maxCallsPerDay','Most calls a day','number',0,1000],['maxCallTries','Most calls to one person','number',1,5],['sendStartHour','Email from (hour)','number',0,23],['sendEndHour','Email until (hour)','number',1,24],['emailDailyCap','Most emails a day','number',0,500],['emailsPerRun','Most emails each 15 minutes','number',1,50],['maxEmails','Most emails to one person','number',1,5],['followUpDays','Days between follow-ups','number',1,60],['bigBudget','A big budget is at least','number',0,1000000000],['hotScore','Score that goes to a person (0 to 100)','number',0,100],['styleA','Email style A','text'],['styleB','Email style B','text']];\nconst S=$('Settings (save)').first().json,q=$('Desk button').first().json,b=q.body||{},query=q.query||{},k=String(query.k||''),p=/^[a-z]+$/.test(String(query.p||''))?query.p:'today';\nconst done=(msg,x={})=>[{json:{...x,html:'<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sales desk</title><body style=\"font:18px/1.5 system-ui;max-width:32em;margin:4em auto;padding:0 1em\"><p role=\"status\">'+msg+'</p>'+(S.deskKey&&k===S.deskKey?'<a href=\"?k='+encodeURIComponent(k)+'&amp;p='+p+'\">Back to the desk</a>':'')+'</body></html>'}}];\nif(!S.deskKey||k!==S.deskKey)return done('This link is not valid.');\nconst contacts=$('Read contacts (save)').all().map(i=>i.json).filter(c=>c.key),drafts=$input.all().map(i=>i.json);\nif(b.action==='import'){\n if(b.consent!=='yes')return done('Tick the box first: these people must have agreed to be contacted.');\n const text=String(b.rows||'').replace(/\\r/g,'').trim(),first=text.split('\\n')[0],sep=first.includes('\\t')?'\\t':first.includes(';')&&!first.includes(',')?';':',';\n const cells=l=>{const out=[];let c='',inQ=false;for(let i=0;i<l.length;i++){const ch=l[i];if(ch==='\"'){if(inQ&&l[i+1]==='\"'){c+='\"';i++;}else inQ=!inQ;}else if(ch===sep&&!inQ){out.push(c.trim());c='';}else c+=ch;}out.push(c.trim());return out;};\n const NAMES={name:/^(full |first |customer |contact )?name$|^naam$/,phone:/phone|mobile|^number$|contact no|whatsapp/,email:/e-?mail/,company:/company|business|organi[sz]ation|firm/,budget:/budget/,days:/days|timeline/,boss:/decision/};\n const lines=text.split('\\n').filter(l=>l.trim());let map=['name','phone','email','company','budget','days','boss'];\n const head=cells(lines[0]||'').map(x=>x.toLowerCase()),found=head.map(x=>Object.keys(NAMES).find(n=>NAMES[n].test(x))||'');\n if(found.filter(Boolean).length>=2||(found[0]&&head.length===1)){map=found;lines.shift();}\n const tel=new Set(),mail=new Set(),off={},rows=[];for(const c of contacts){if(c.phone)tel.add(c.phone);if(c.email)mail.add(c.email);}\n const skip=w=>{off[w]=(off[w]||0)+1;};\n for(const l of lines.slice(0,2000)){const v={};cells(l).forEach((x,i)=>{if(map[i])v[map[i]]=x;});const phone=normPhone(v.phone),email=normEmail(v.email);\n  if(!phone&&!email){skip('no valid phone or email');continue;}\n  if((phone&&tel.has(phone))||(email&&mail.has(email))){skip('already in your list');continue;}\n  if(phone)tel.add(phone);if(email)mail.add(email);\n  const num=x=>{const t=String(x||'').toLowerCase().replace(/,/g,''),m=t.match(/\\d+(\\.\\d+)?/);return m?Number(m[0])*(/lakh|lac|\\dl\\b/.test(t)?100000:/crore|cr\\b/.test(t)?10000000:/\\dk\\b/.test(t)?1000:1):0;};\n  rows.push(pick({key:phone||email,name:(v.name||'unknown').slice(0,80),phone,email,company:String(v.company||'').slice(0,80),source:String(b.source||'import').trim().slice(0,40),queue:'New lead',value:(num(v.budget)>=S.bigBudget?40:0)+(num(v.days)>0&&num(v.days)<=30?30:0)+(/^(y|yes|true|1|haan)$/i.test(v.boss||'')?30:0),consent:'yes',nextContactDay:today,reason:'Added on the desk'},CONTACT_COLS));}\n if(lines.length>2000)skip('over 2,000 rows, paste the rest separately');\n return done('Added '+rows.length+' lead'+(rows.length===1?'':'s')+'.'+Object.entries(off).map(([w,n])=>'<br>Skipped '+n+': '+w+'.').join(''),{contactRows:rows});\n}\nif(b.action==='settings'){\n const rows=$('Read settings (save)').all().map(i=>i.json).filter(r=>r.name),out=[],bad=[];const put=(r,name,value)=>{if(r?String(r.value??'')!==value:value!=='')out.push({id:r?r.id:-1-out.length,name,value,help:r?r.help||'':''});};\n for(const [n,label,kind,lo,hi] of FIELDS){if(b[n]===undefined)continue;const raw=String(b[n]).replace(/\\r/g,'').trim(),old=rows.filter(r=>r.name===n);\n  if(kind==='lines'){let v=raw.split('\\n').map(x=>x.trim().slice(0,500)).filter(Boolean);if(n==='price'&&v.some(x=>!/^[\\d,. ]+$/.test(x))){bad.push(label);continue;}if(n==='fact'&&!v.length){bad.push('Facts cannot be empty');continue;}for(let i=0;i<Math.max(v.length,old.length);i++)put(old[i],n,v[i]||'');continue;}\n  if(kind==='number'&&(raw===''||!Number.isFinite(Number(raw))||Number(raw)<lo||Number(raw)>hi)){bad.push(label);continue;}\n  if(n==='callDays'&&!/^[0-6](,[0-6])*$/.test(raw.replace(/ /g,''))){bad.push(label);continue;}\n  if(kind==='days'){if(raw&&!/^\\d{4}-\\d\\d-\\d\\d([ ,]+\\d{4}-\\d\\d-\\d\\d)*$/.test(raw))bad.push(label);else put(old[0],n,raw);continue;}\n  if(kind==='note'){put(old[0],n,raw.slice(0,200));continue;}\n  if(raw===''){bad.push(label);continue;}\n  put(old[0],n,n==='callDays'?raw.replace(/ /g,''):raw.slice(0,500));}\n for(const [x,y,t] of [['callStartHour','callEndHour','Calling'],['sendStartHour','sendEndHour','Email']])if(Number(b[x])>=Number(b[y]))bad.push(t+' hours: the end must be later than the start');\n if(bad.length)return done('Nothing was saved. Please check: '+bad.join('; ').replace(/[&<>]/g,'')+'.');\n return done(out.length?'Saved. The AI uses the new settings from the next run.':'Nothing was changed.',{settingRows:out});\n}\nif(b.action==='block'){\n const email=normEmail(b.email);if(!email)return done('This is not a valid email address.');\n const own=contacts.filter(c=>c.email===email),stop={queue:'Do not contact',consent:'no',nextContactDay:'',nextContactHour:'',reason:'Asked us to stop'};\n return done('Saved. We never contact '+email.replace(/[&<>]/g,'')+' again.',{contactRows:(own.length?own:[{key:email,email,name:'(asked us to stop)',source:'email'}]).map(c=>pick({...c,...stop},CONTACT_COLS))});\n}\nif(b.draftId){\n const d=drafts.find(x=>x.draftId===b.draftId);\n if(!d||!['waiting approval','check by hand'].includes(d.status))return done('This email was already handled.');\n const c=contacts.find(x=>x.key===d.key);\n if(b.action==='reject')return done('Rejected.',{draftRow:pick({...d,status:'rejected'},DRAFT_COLS),contactRow:c&&c.emailStatus==='waiting approval'?pick({...c,emailStatus:Number(c.emailsSent)>0?'sent':'',nextContactDay:c.nextContactDay||(c.queue==='Email lead'?addDays(S.followUpDays):'')},CONTACT_COLS):null});\n if(b.action!=='approve')return done('Unknown button.');\n if(!c||optedOut(c)||contacts.some(x=>optedOut(x)&&x.email&&String(x.email).toLowerCase()===String(d.to).toLowerCase()))return done('This person asked not to be contacted, so it was not approved.',{draftRow:pick({...d,status:'cancelled',checkNotes:'This person asked not to be contacted'},DRAFT_COLS)});\n const subject=String(b.subject||'').replace(/\\s+/g,' ').trim().slice(0,200),text=String(b.body||'').replace(/\\r\\n/g,'\\n').trim();\n if(!subject||!text)return done('The subject or message is empty.');\n const bad=checkText(subject+'\\n'+text,S),same=subject===String(d.subject).trim()&&text===String(d.body).trim();\n // New problems added while editing get one more look; ones the person already saw can pass.\n if(bad.length&&!(d.status==='check by hand'&&same))return done('Please check again: '+bad.join('; ').replace(/[&<>]/g,'')+'. It is now under “careful look”.',{draftRow:pick({...d,subject,body:text,status:'check by hand',checkNotes:bad.join('; ')},DRAFT_COLS)});\n return done('Approved. It goes out in the next sending run.',{draftRow:pick({...d,subject,body:text,status:'approved by person'},DRAFT_COLS)});\n}\nconst c=contacts.find(x=>x.key===b.key);\nif(!c)return done('Lead not found.');\nconst SET={won:{queue:'Won',nextContactDay:''},lost:{queue:'Lost',nextContactDay:''},later:{queue:'Nurture',nextContactDay:addDays(7)},stop:{queue:'Do not contact',consent:'no',nextContactDay:''},hot:{queue:'Human now',handoffDay:today,nextContactDay:''},erase:{queue:'Do not contact',consent:'no',nextContactDay:'',name:'(erased)',company:'',source:'',value:0,variant:'',replyType:'',nextStep:'',brief:'',transcript:'',objection:'',gap:'',reason:'Details erased. Phone and email are kept only so we never contact them again.'}}[b.action];\nif(!SET)return done('Unknown button.');\nif(optedOut(c)&&!['stop','erase'].includes(b.action))return done('This person asked not to be contacted.');\nreturn done(b.action==='erase'?'Details erased.':'Saved: '+SET.queue+'.',{draftRows:['won','lost','stop'].includes(b.action)?drafts.filter(x=>x.key===c.key&&['waiting approval','check by hand','approved','approved by person'].includes(x.status)).map(x=>pick({...x,status:'cancelled',checkNotes:'The lead was closed on the desk'},DRAFT_COLS)):b.action==='erase'?drafts.filter(x=>x.key===c.key).map(x=>pick({...x,name:'(erased)',subject:'(erased)',body:'(erased)',checkNotes:'',status:/^sen/.test(x.status)?x.status:'cancelled'},DRAFT_COLS)):[],contactRow:pick({...c,...SET,nextContactHour:''},CONTACT_COLS)});"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000028",
+   "name": "Draft change",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    200
+   ],
+   "parameters": {
+    "jsCode": "return $input.all().flatMap(i=>[i.json.draftRow,...(i.json.draftRows||[])]).filter(Boolean).map(json=>({json}));"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000029",
+   "name": "Save email drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    1400,
+    200
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "draftId",
+       "condition": "eq",
+       "keyValue": "={{ $json.draftId }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "draftId": "={{ $json.draftId }}",
+      "key": "={{ $json.key }}",
+      "to": "={{ $json.to }}",
+      "name": "={{ $json.name }}",
+      "emailType": "={{ $json.emailType }}",
+      "variant": "={{ $json.variant }}",
+      "subject": "={{ $json.subject }}",
+      "body": "={{ $json.body }}",
+      "status": "={{ $json.status }}",
+      "checkNotes": "={{ $json.checkNotes }}",
+      "createdDay": "={{ $json.createdDay }}",
+      "sentDay": "={{ $json.sentDay }}",
+      "sentTo": "={{ $json.sentTo }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "draftId",
+       "displayName": "draftId",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "key",
+       "displayName": "key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "to",
+       "displayName": "to",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailType",
+       "displayName": "emailType",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "variant",
+       "displayName": "variant",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "subject",
+       "displayName": "subject",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "body",
+       "displayName": "body",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "status",
+       "displayName": "status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "checkNotes",
+       "displayName": "checkNotes",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "createdDay",
+       "displayName": "createdDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentDay",
+       "displayName": "sentDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentTo",
+       "displayName": "sentTo",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000030",
+   "name": "Lead change",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    360
+   ],
+   "parameters": {
+    "jsCode": "return $input.all().flatMap(i=>[i.json.contactRow,...(i.json.contactRows||[])]).filter(Boolean).map(json=>({json}));"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000031",
+   "name": "Save contacts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    1400,
+    360
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "key",
+       "condition": "eq",
+       "keyValue": "={{ $json.key }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "key": "={{ $json.key }}",
+      "name": "={{ $json.name }}",
+      "phone": "={{ $json.phone }}",
+      "email": "={{ $json.email }}",
+      "company": "={{ $json.company }}",
+      "source": "={{ $json.source }}",
+      "queue": "={{ $json.queue }}",
+      "value": "={{ $json.value }}",
+      "tries": "={{ $json.tries }}",
+      "lastCalledDay": "={{ $json.lastCalledDay }}",
+      "emailStatus": "={{ $json.emailStatus }}",
+      "emailsSent": "={{ $json.emailsSent }}",
+      "lastEmailDay": "={{ $json.lastEmailDay }}",
+      "variant": "={{ $json.variant }}",
+      "replyType": "={{ $json.replyType }}",
+      "reason": "={{ $json.reason }}",
+      "nextStep": "={{ $json.nextStep }}",
+      "brief": "={{ $json.brief }}",
+      "handoffDay": "={{ $json.handoffDay }}",
+      "consent": "={{ $json.consent }}",
+      "nextContactDay": "={{ $json.nextContactDay }}",
+      "lastReplyIds": "={{ $json.lastReplyIds }}",
+      "transcript": "={{ $json.transcript }}",
+      "objection": "={{ $json.objection }}",
+      "gap": "={{ $json.gap }}",
+      "callStatus": "={{ $json.callStatus }}",
+      "callId": "={{ $json.callId }}",
+      "callStartedAt": "={{ $json.callStartedAt }}",
+      "nextContactHour": "={{ $json.nextContactHour }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "key",
+       "displayName": "key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "phone",
+       "displayName": "phone",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "email",
+       "displayName": "email",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "company",
+       "displayName": "company",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "source",
+       "displayName": "source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "queue",
+       "displayName": "queue",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "value",
+       "displayName": "value",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "tries",
+       "displayName": "tries",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastCalledDay",
+       "displayName": "lastCalledDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailStatus",
+       "displayName": "emailStatus",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailsSent",
+       "displayName": "emailsSent",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastEmailDay",
+       "displayName": "lastEmailDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "variant",
+       "displayName": "variant",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "replyType",
+       "displayName": "replyType",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "reason",
+       "displayName": "reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextStep",
+       "displayName": "nextStep",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "brief",
+       "displayName": "brief",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "handoffDay",
+       "displayName": "handoffDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "consent",
+       "displayName": "consent",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextContactDay",
+       "displayName": "nextContactDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastReplyIds",
+       "displayName": "lastReplyIds",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "transcript",
+       "displayName": "transcript",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "objection",
+       "displayName": "objection",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "gap",
+       "displayName": "gap",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callStatus",
+       "displayName": "callStatus",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callId",
+       "displayName": "callId",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callStartedAt",
+       "displayName": "callStartedAt",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextContactHour",
+       "displayName": "nextContactHour",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000032",
+   "name": "Show result",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1200,
+    860
+   ],
+   "parameters": {
+    "respondWith": "text",
+    "responseBody": "={{ $json.html }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+       },
+       {
+        "name": "Referrer-Policy",
+        "value": "no-referrer"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "40000000-0000-4000-8000-000000000002",
+   "name": "Settings change",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    680
+   ],
+   "parameters": {
+    "jsCode": "return $input.all().flatMap(i=>i.json.settingRows||[]).map(json=>({json}));"
+   }
+  },
+  {
+   "id": "40000000-0000-4000-8000-000000000003",
+   "name": "Save settings",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    1400,
+    680
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__SETTINGS__",
+     "cachedResultName": "sales_settings_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "id",
+       "condition": "eq",
+       "keyValue": "={{ $json.id }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "name": "={{ $json.name }}",
+      "value": "={{ $json.value }}",
+      "help": "={{ $json.help }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "value",
+       "displayName": "value",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "help",
+       "displayName": "help",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  }
+ ],
+ "connections": {
+  "Open desk": {
+   "main": [
+    [
+     {
+      "node": "Read settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read settings": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Read contacts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read contacts": {
+   "main": [
+    [
+     {
+      "node": "Read drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read drafts": {
+   "main": [
+    [
+     {
+      "node": "Desk page",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Desk page": {
+   "main": [
+    [
+     {
+      "node": "Show desk",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Desk button": {
+   "main": [
+    [
+     {
+      "node": "Read settings (save)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read settings (save)": {
+   "main": [
+    [
+     {
+      "node": "Settings (save)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings (save)": {
+   "main": [
+    [
+     {
+      "node": "Read contacts (save)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read contacts (save)": {
+   "main": [
+    [
+     {
+      "node": "Read drafts (save)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read drafts (save)": {
+   "main": [
+    [
+     {
+      "node": "Desk action",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Desk action": {
+   "main": [
+    [
+     {
+      "node": "Draft change",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Lead change",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Settings change",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Show result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Draft change": {
+   "main": [
+    [
+     {
+      "node": "Save email drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Lead change": {
+   "main": [
+    [
+     {
+      "node": "Save contacts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings change": {
+   "main": [
+    [
+     {
+      "node": "Save settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Kolkata",
+  "errorWorkflow": "__ERRORS__"
+ }
+}

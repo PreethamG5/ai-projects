@@ -1,0 +1,1229 @@
+{
+ "name": "AI sales agent v19 - 2. Send approved emails",
+ "nodes": [
+  {
+   "id": "4c04aa2e-4f7c-4d46-b47d-e3b07a09d82f",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "38759f87-c5a8-45db-87eb-cc70825ce9b6",
+   "name": "Every 15 minutes",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 15
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "91feeab3-8739-4282-acca-c288e7f813fc",
+   "name": "Read settings",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    220,
+    100
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__SETTINGS__",
+     "cachedResultName": "sales_settings_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "d4c43947-f7f5-493d-bd0e-3cb1a93ec034",
+   "name": "Settings",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    420,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Defaults. Every row in the \"sales_settings_v3\" table replaces the matching default.\nconst D={company:'BrightDesk (made up)',product:'SimpleCRM (made up)',signature:'Team SimpleCRM',\n callStartHour:10,callEndHour:19,maxCallTries:3,maxEmails:3,emailDailyCap:30,emailsPerRun:5,sendStartHour:9,sendEndHour:18,\n testMode:true,testInbox:'',hotScore:70,unsubscribeSecret:'',unsubscribeBaseUrl:'http://localhost:5678/webhook/unsubscribe-v3',demoClockHour:'',leadSecret:'',deskKey:'',callMode:'simulated',callSecret:'',vapiAssistantId:'',vapiPhoneNumberId:'',testPhone:'',callsAtOnce:2,holidays:'',alertTo:'',callDays:'1,2,3,4,5,6',followUpDays:3,maxCallsPerDay:30,bigBudget:100000,\n styleA:'short and direct, under 80 words, ends with one clear question',\n styleB:'warm and helpful, under 120 words, gives one practical tip for their kind of business, ends with a soft question'};\nconst DEFAULT_FACTS=['SimpleCRM is a CRM app for small businesses in India.','Features: lead tracking, follow-up reminders on WhatsApp, GST-ready invoices, a mobile app and sales reports.','Starter plan: Rs 999 per user per month. Growth plan: Rs 1,999 per user per month. Both are billed yearly.','Offer: 14-day free trial, no card needed. There are no other discounts or offers.','Demo: a 30-minute online demo with a sales expert, Monday to Saturday, 10 am to 7 pm.'];\nconst S={...D,facts:[],prices:[],allowedOffers:[]};\nfor(const i of $input.all()){\n const n=String(i.json.name||'').trim(),v=String(i.json.value??'').trim();\n if(!n||(v===''&&['fact','price','allowedOffer'].includes(n)))continue;\n if(n==='fact')S.facts.push(v);\n else if(n==='price')S.prices.push(Number(v.replace(/[^\\d.]/g,'')));\n else if(n==='allowedOffer'){const [name,w]=v.split('|');S.allowedOffers.push({name:name.trim(),words:(w||name).split(',').map(x=>x.trim().toLowerCase().replace(/-/g,' ')).filter(Boolean)});}\n else if(n==='testMode')S.testMode=v.toLowerCase()!=='false';\n else if(n==='demoClockHour')S.demoClockHour=v;\n else if(n in D)S[n]=typeof D[n]==='number'?(v===''||!Number.isFinite(Number(v))?D[n]:Number(v)):v;\n}\nif(!S.facts.length)S.facts=DEFAULT_FACTS;\nif(!S.prices.length)S.prices=[999,1999];\nif(!S.allowedOffers.length)S.allowedOffers=[{name:'14-day free trial',words:['14','trial']}];\nS.demoClockHour=S.demoClockHour===''?null:Number(S.demoClockHour);\nS.callDays=String(S.callDays).split(',').map(Number);\nS.factsText=S.facts.map(f=>'- '+f).join('\\n');\nreturn [{json:S}];"
+   }
+  },
+  {
+   "id": "e8998e23-e460-4969-86b5-7c1314c87775",
+   "name": "Read drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    620,
+    100
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "d8d646b7-cb68-493c-b289-0e0de1e6635a",
+   "name": "Read contacts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    820,
+    100
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "id": "c278101c-1d17-476f-bf90-bd87ad76fb6e",
+   "name": "Send gate",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1020,
+    100
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst hourNow=S=>(S&&Number.isFinite(S.demoClockHour))?S.demoClockHour:ist.getUTCHours();\nconst normEmail=e=>{const x=String(e||'').trim().toLowerCase();return /^[^\\s@<>\"']+@[^\\s@<>\"']+\\.[a-z]{2,}$/.test(x)&&!/^(no-?reply|donotreply|mailer-daemon|postmaster)@/.test(x)?x:'';};\nconst sha256=s=>{const K=[],H=[],f=x=>((x-Math.floor(x))*4294967296)|0,r=(x,k)=>(x>>>k)|(x<<(32-k));\n for(let p=2,n=0;n<64;p++){let ok=true;for(let i=2;i*i<=p;i++)if(p%i===0)ok=false;if(ok){if(n<8)H[n]=f(Math.sqrt(p));K[n++]=f(Math.cbrt(p));}}\n const b=[...encodeURIComponent(s)].map(c=>c.charCodeAt(0)),l=b.length*8;b.push(128);while(b.length%64!==56)b.push(0);for(let i=7;i>=0;i--)b.push(i>3?0:(l>>>(i*8))&255);\n for(let o=0;o<b.length;o+=64){const w=[];for(let i=0;i<64;i++){if(i<16)w[i]=(b[o+4*i]<<24)|(b[o+4*i+1]<<16)|(b[o+4*i+2]<<8)|b[o+4*i+3];else{const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10)))|0;}}\n  let [A,B,C,D,E,G,I,J]=H;for(let i=0;i<64;i++){const t=(J+(r(E,6)^r(E,11)^r(E,25))+((E&G)^(~E&I))+K[i]+w[i])|0,u=((r(A,2)^r(A,13)^r(A,22))+((A&B)^(A&C)^(B&C)))|0;J=I;I=G;G=E;E=(D+t)|0;D=C;C=B;B=A;A=(t+u)|0;}\n  [A,B,C,D,E,G,I,J].forEach((v,i)=>{H[i]=(H[i]+v)|0;});}\n return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');};\nconst unsubToken=(key,S)=>sha256(S.unsubscribeSecret+'|'+key+'|'+S.unsubscribeSecret).slice(0,40);\nconst optedOut=c=>!!c&&(c.queue==='Do not contact'||c.emailStatus==='unsubscribed');\nconst checkText=(text,S)=>{\n const problems=[],facts=String(S.factsText||'').toLowerCase().replace(/(\\d),(?=\\d)/g,'$1');\n const okFree=/(?:are you|you are|you're|you be|feel|when|whenever|if|get|i'm|i am|team is|colleague is|expert is) free\\b|\\bfree (?:to|time|on|at|now|today|tomorrow|this|next|slot|for (?:a|the) (?:call|chat|demo|minute|moment))\\b|(?:error|hands|stress) free/;\n const clean=String(text||'').toLowerCase().replace(/(\\d),(?=\\d)/g,'$1').replace(/[’`]/g,\"'\").replace(/-/g,' ');\n for(const s of clean.split(/(?<=[.!?\\n])\\s+|;|,? but |, and |, lekin /)){\n  for(const m of s.matchAll(/(?:₹|\\brs\\.?|\\binr)\\s*(\\d+)|(\\d+)\\s*(?:rupees|rupaye|\\/ |\\/(?:month|mo|user|year)\\b|per (?:user|month|year)|a month|monthly)/g)){const n=Number(m[1]||m[2]);if(!S.prices.includes(n))problems.push('price not in facts: '+n);}\n  for(const m of s.matchAll(/\\d+(?:\\.\\d+)?/g)){const n=Number(m[0]);if(n>=100&&!(n>=2020&&n<=2100)&&!S.prices.includes(n)&&!new RegExp('(^|\\\\D)'+m[0]+'(\\\\D|$)').test(facts))problems.push('number not in facts: '+m[0]);}\n  if(/[$€£]\\s*\\d|\\d+\\s*(?:dollars|usd|euros)/.test(s))problems.push('foreign price not in facts');\n  if(/\\d\\s*(?:k|lakh|hazaar|hazar)\\b.{0,12}(?:per|month|year|user|only|rup)|(?:₹|\\brs\\.?)\\s*\\d+(?:\\.\\d+)?\\s*(?:k|lakh)\\b/.test(s))problems.push('price not in facts');\n  if(/\\d\\s*(?:per user )?(?:per year|a year|\\/ ?year)/.test(s)&&!/per year|a year/.test(facts))problems.push('yearly price not in facts');\n  if(/\\bi(?: am|'m) not (?:a |an )?(?:robot|bot|ai|machine)\\b|(?:this is|i am|i'm) (?:a )?(?:real |human )(?:person|human|being)\\b|\\bi(?: am|'m) .{0,40}\\ba real (?:person|human)\\b/.test(s)&&!/\\bnot (?:a )?(?:real |human )(?:person|human|being)/.test(s))problems.push('claimed to be human');\n  if(/\\b(?:at|for|with) (?:no|zero) (?:extra |additional )?(?:cost|charge)\\b|\\b(?:no|zero|without) (?:setup|joining|onboarding|installation) (?:fee|cost|charge)|pay nothing|\\bfree (?:hai|of cost)\\b|\\bmuft\\b/.test(s))problems.push('free offer not in facts');\n  if(/\\b(?:no|not|cannot|can't|unable|don't|won't|never|nahi|nahin)\\b/.test(s))continue;\n  if((s.match(/\\d+\\s*(?:%|percent)/g)||[]).some(x=>!facts.replace(/\\s*percent/g,'%').includes(x.replace(/\\s*(?:%|percent)/,'%')))||/waive|costs? nothing|\\b\\d+x\\b|\\bgift\\b|\\b(?:i|we) promise|price.{0,15}(?:going up|increas|rise)|only half|pay half|half of the|(?:match|beat) any|zero cost|save (?:up to |upto )?(?:rs\\.? ?|₹)?\\d|discount|chh?oo?t\\b|cashback|rebate|refund|money ?back|guarantee|lifetime|half (?:the )?price|half off|aa?dh[ae] (?:price|daam|rate)|buy (?:one|1|two|2) get|\\bon us\\b|on the house|\\d+ off\\b|complimentary|limited (?:time|period)|last chance|only today|special (?:offer|price|deal)|double your|definitely (?:double|increase|grow|get)|\\d+ (?:days|weeks|months?) extra|extra (?:days|weeks|months?)/.test(s))problems.push('offer not in facts');\n  else if(((/\\bfree\\b/.test(s)&&!okFree.test(s))||/\\bfor free\\b|\\bfree (?:trial|months?|weeks?|days?|plan|setup|installation|onboarding|access|upgrade|version|period|training|support)\\b|\\bfree of (?:cost|charge)\\b|\\b\\d+ ?(?:days?|din|months?|weeks?) free\\b|\\b(?:months?|weeks?|days?|setup|installation|onboarding|plan|access|it) (?:is|are|will be) (?:completely |totally )?free\\b/.test(s))&&!S.allowedOffers.some(o=>o.words.every(w=>s.includes(w))))problems.push('free offer not in facts');\n  if(/\\bi(?: am|'m) (?:a )?(?:real )?(?:human|person)\\b/.test(s))problems.push('claimed to be human');\n }\n return [...new Set(problems)];\n};\nconst S=$('Settings').first().json;\nconst drafts=$('Read drafts').all().map(i=>i.json).filter(d=>d.draftId);\nconst contacts={};for(const i of $input.all())if(i.json.key)contacts[i.json.key]=i.json;\nlet room=S.emailDailyCap-drafts.filter(d=>/^send|^sent/.test(String(d.status))&&d.sentDay===today).length;\nroom=Math.min(room,S.emailsPerRun);\nconst hour=hourNow(S),out=[],busy=new Set(),twice=new Set();\nconst low=x=>String(x||'').trim().toLowerCase(),said=new Set(),dead=new Set(),mailed=new Set();\nfor(const x of Object.values(contacts)){const a=low(x.email);if(!a)continue;if(optedOut(x))said.add(a);if(x.emailStatus==='bounced')dead.add(a);if(x.lastEmailDay===today)mailed.add(a);}\nfor(const d of drafts.filter(x=>['approved','approved by person'].includes(x.status))){\n const c=contacts[d.key];\n let decision='send',note='';\n const problems=d.status==='approved by person'?[]:checkText(d.subject+'\\n'+d.body,S);\n const isAnswer=d.emailType==='answer to their question';\n if(!c){decision='hold';note='this person is not in the contacts table';}\n else if(optedOut(c)||said.has(low(d.to))){decision='cancel';note='asked not to be contacted';}\n else if(c.emailStatus==='bounced'||dead.has(low(d.to))){decision='cancel';note='email address bounced';}\n else if(c.emailStatus==='replied'){decision='cancel';note='customer already replied';}\n else if(!isAnswer&&['Won','Lost'].includes(c.queue)){decision='cancel';note='this lead is already closed';}\n else if(!isAnswer&&(Number(c.emailsSent)||0)>=S.maxEmails){decision='cancel';note='email limit for this person reached';}\n else if(!normEmail(d.to)||!String(d.subject).trim()||!String(d.body).trim()){decision='hold';note='address, subject or message is missing';}\n else if(problems.length){decision='hold';note=problems.join('; ');}\n else if(!S.unsubscribeSecret){decision='wait';note='unsubscribeSecret is empty in settings';}\n else if(!S.testMode&&/localhost|127\\.0\\.0\\.1/.test(S.unsubscribeBaseUrl)){decision='wait';note='the unsubscribe link only works on this computer; set a public unsubscribeBaseUrl first';}\n else if(S.testMode&&!normEmail(S.testInbox)){decision='wait';note='test mode is on but testInbox is empty in settings';}\n else if(!isAnswer&&d.createdDay&&(twice.has(d.key+d.createdDay)||drafts.some(x=>x.key===d.key&&x.draftId!==d.draftId&&x.createdDay===d.createdDay&&x.emailType!=='answer to their question'&&/^send|^sent/.test(String(x.status))))){decision='cancel';note='a second email written on the same day';}\n else if(busy.has(d.key)||busy.has(low(d.to))||(!isAnswer&&(c.lastEmailDay===today||mailed.has(low(d.to))))){decision='wait';note='one email per person per day';}\n else if(hour<S.sendStartHour||hour>=S.sendEndHour){decision='wait';note='outside sending hours';}\n else if(room<=0){decision='wait';note='limit for this run or this day reached';}\n if(decision==='send'){room--;busy.add(d.key);if(!isAnswer)twice.add(d.key+d.createdDay);busy.add(low(d.to));}\n const link=S.unsubscribeBaseUrl+'?t='+unsubToken(d.key,S);\n const fullBody=d.body+'\\n\\n'+S.signature+'\\n\\nThis email was written with AI help and checked by our team.\\nDon\\'t want these emails? Unsubscribe: '+link;\n out.push({json:{draft:d,contact:c||{},decision,note,sendTo:S.testMode?normEmail(S.testInbox):d.to,subject:(S.testMode?'[TEST for '+d.to+'] ':'')+d.subject,fullBody,unsubscribeLink:link}});\n}\nif(!out.length)return [{json:{decision:'none',note:'No approved emails. Open the sales desk page and approve the ones you like.'}}];\nreturn out;"
+   }
+  },
+  {
+   "id": "72043d49-71df-4732-bb79-a7ae6f4987bd",
+   "name": "Send now?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1220,
+    100
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.decision === 'send' }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "21d128ae-f6bf-49d9-87a9-949bcf4ab09c",
+   "name": "Send email (test mode)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// TEST MODE: nothing leaves n8n. To send for real, put a Gmail or SMTP node here\n// (To = sendTo, Subject = subject, Message = fullBody) and set testMode to false in settings.\nconst S=$('Settings').first().json;\nreturn $input.all().map(i=>({json:{...i.json,sent:true,sentNote:S.testMode?'test mode: not really sent':'handed to the email node'}}));"
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "93850aab-d2d7-42bc-8e4a-2ebf5b4ea027",
+   "name": "Send results",
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3,
+   "position": [
+    1640,
+    100
+   ],
+   "parameters": {
+    "numberInputs": 2
+   }
+  },
+  {
+   "id": "ba8d1b13-0c21-4c54-9d02-61f845c3c15d",
+   "name": "Mark results",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1840,
+    100
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst DRAFT_COLS=['draftId','key','to','name','emailType','variant','subject','body','status','checkNotes','createdDay','sentDay','sentTo'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\nconst S=$('Settings').first().json;\nlet ready=[];try{ready=$('Ready to send').all().map(i=>i.json);}catch(e){}\nlet k=0;\n// A real email node returns its own data, so match it back to the email by order.\nreturn $input.all().map(i=>i.json).map(j=>j.draft?(j.decision==='send'?(k++,j):j):ready[k]?{...ready[k++],error:j.error}:j).filter(x=>x.draft&&x.decision!=='wait').map(x=>{\n const d={...x.draft},failed=x.decision==='send'&&!!x.error;\n if(failed){d.status='check by hand';d.sentDay='';d.checkNotes='email failed: '+String(x.error.message||x.error).slice(0,200);}\n else if(x.decision==='send'){d.status=S.testMode?'sent (test mode)':'sent';d.sentDay=today;d.sentTo=x.sendTo;}\n else if(x.decision==='cancel')d.status='cancelled';\n else d.status='check by hand';\n if(x.note)d.checkNotes=x.note;\n return {json:{...pick(d,DRAFT_COLS),_contact:x.contact,_sent:x.decision==='send'&&!failed,_wait:S.followUpDays}};\n});"
+   }
+  },
+  {
+   "id": "f38abef1-572d-427f-9a4b-9bd542f06294",
+   "name": "Draft rows",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2040,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const DRAFT_COLS=['draftId','key','to','name','emailType','variant','subject','body','status','checkNotes','createdDay','sentDay','sentTo'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\n// Finds prices, offers and \"I am human\" claims that the facts sheet does not allow.\nreturn $input.all().map(i=>({json:pick(i.json,DRAFT_COLS)}));"
+   }
+  },
+  {
+   "id": "bcbec43e-220c-4bdf-aa27-c8b8ba3ba39c",
+   "name": "Save email drafts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    2240,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "draftId",
+       "condition": "eq",
+       "keyValue": "={{ $json.draftId }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "draftId": "={{ $json.draftId }}",
+      "key": "={{ $json.key }}",
+      "to": "={{ $json.to }}",
+      "name": "={{ $json.name }}",
+      "emailType": "={{ $json.emailType }}",
+      "variant": "={{ $json.variant }}",
+      "subject": "={{ $json.subject }}",
+      "body": "={{ $json.body }}",
+      "status": "={{ $json.status }}",
+      "checkNotes": "={{ $json.checkNotes }}",
+      "createdDay": "={{ $json.createdDay }}",
+      "sentDay": "={{ $json.sentDay }}",
+      "sentTo": "={{ $json.sentTo }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "draftId",
+       "displayName": "draftId",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "key",
+       "displayName": "key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "to",
+       "displayName": "to",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailType",
+       "displayName": "emailType",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "variant",
+       "displayName": "variant",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "subject",
+       "displayName": "subject",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "body",
+       "displayName": "body",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "status",
+       "displayName": "status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "checkNotes",
+       "displayName": "checkNotes",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "createdDay",
+       "displayName": "createdDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentDay",
+       "displayName": "sentDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentTo",
+       "displayName": "sentTo",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "f6f136e1-6456-4956-af53-48104ce94527",
+   "name": "Contact rows",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2040,
+    200
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst addDays=n=>new Date(ist.getTime()+n*86400000).toISOString().slice(0,10);\nconst CONTACT_COLS=['key','name','phone','email','company','source','queue','value','tries','lastCalledDay','emailStatus','emailsSent','lastEmailDay','variant','replyType','reason','nextStep','brief','handoffDay','consent','nextContactDay','lastReplyIds','transcript','objection','gap','callStatus','callId','callStartedAt','nextContactHour'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\n// Contacts were read again after sending, so an unsubscribe or reply that arrived meanwhile is kept.\nconst fresh={};for(const i of $input.all())if(i.json.key)fresh[i.json.key]=i.json;\nconst byKey={};\nfor(const i of $('Mark results').all()){const x=i.json;if(!x._sent||!x._contact||!x._contact.key)continue;\n const c=byKey[x.key]||{...(fresh[x.key]||x._contact)},same=(c.emailStatus||'')===(x._contact.emailStatus||'')&&(c.queue||'')===(x._contact.queue||'');\n c.emailsSent=(Number(c.emailsSent)||0)+1;c.lastEmailDay=today;\n if(same||byKey[x.key]){c.emailStatus='sent';if(['Email lead','Gave up'].includes(c.queue))c.nextContactDay=addDays(x._wait);}\n byKey[x.key]=c;}\nreturn Object.values(byKey).map(c=>({json:pick(c,CONTACT_COLS)}));"
+   }
+  },
+  {
+   "id": "2c31cca0-fb4d-4911-80bb-ec073cc739f6",
+   "name": "Save contacts",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    2240,
+    200
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "upsert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "key",
+       "condition": "eq",
+       "keyValue": "={{ $json.key }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "key": "={{ $json.key }}",
+      "name": "={{ $json.name }}",
+      "phone": "={{ $json.phone }}",
+      "email": "={{ $json.email }}",
+      "company": "={{ $json.company }}",
+      "source": "={{ $json.source }}",
+      "queue": "={{ $json.queue }}",
+      "value": "={{ $json.value }}",
+      "tries": "={{ $json.tries }}",
+      "lastCalledDay": "={{ $json.lastCalledDay }}",
+      "emailStatus": "={{ $json.emailStatus }}",
+      "emailsSent": "={{ $json.emailsSent }}",
+      "lastEmailDay": "={{ $json.lastEmailDay }}",
+      "variant": "={{ $json.variant }}",
+      "replyType": "={{ $json.replyType }}",
+      "reason": "={{ $json.reason }}",
+      "nextStep": "={{ $json.nextStep }}",
+      "brief": "={{ $json.brief }}",
+      "handoffDay": "={{ $json.handoffDay }}",
+      "consent": "={{ $json.consent }}",
+      "nextContactDay": "={{ $json.nextContactDay }}",
+      "lastReplyIds": "={{ $json.lastReplyIds }}",
+      "transcript": "={{ $json.transcript }}",
+      "objection": "={{ $json.objection }}",
+      "gap": "={{ $json.gap }}",
+      "callStatus": "={{ $json.callStatus }}",
+      "callId": "={{ $json.callId }}",
+      "callStartedAt": "={{ $json.callStartedAt }}",
+      "nextContactHour": "={{ $json.nextContactHour }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "key",
+       "displayName": "key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "phone",
+       "displayName": "phone",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "email",
+       "displayName": "email",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "company",
+       "displayName": "company",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "source",
+       "displayName": "source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "queue",
+       "displayName": "queue",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "value",
+       "displayName": "value",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "tries",
+       "displayName": "tries",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastCalledDay",
+       "displayName": "lastCalledDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailStatus",
+       "displayName": "emailStatus",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailsSent",
+       "displayName": "emailsSent",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastEmailDay",
+       "displayName": "lastEmailDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "variant",
+       "displayName": "variant",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "replyType",
+       "displayName": "replyType",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "reason",
+       "displayName": "reason",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextStep",
+       "displayName": "nextStep",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "brief",
+       "displayName": "brief",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "handoffDay",
+       "displayName": "handoffDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "consent",
+       "displayName": "consent",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextContactDay",
+       "displayName": "nextContactDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "lastReplyIds",
+       "displayName": "lastReplyIds",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "transcript",
+       "displayName": "transcript",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "objection",
+       "displayName": "objection",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "gap",
+       "displayName": "gap",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callStatus",
+       "displayName": "callStatus",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callId",
+       "displayName": "callId",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "callStartedAt",
+       "displayName": "callStartedAt",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "nextContactHour",
+       "displayName": "nextContactHour",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "112718d5-5deb-4d77-ba79-9bb25b810423",
+   "name": "Send report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1220,
+    340
+   ],
+   "parameters": {
+    "jsCode": "const g=$('Send gate').all().map(i=>i.json);\nconst by={};for(const x of g)by[x.decision]=(by[x.decision]||0)+1;\nreturn [{json:{summary:by,details:g.map(x=>({to:x.draft?x.draft.to:'',decision:x.decision,note:x.note,subject:x.subject}))}}];"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000005",
+   "name": "Claim emails",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1360,
+    -140
+   ],
+   "parameters": {
+    "jsCode": "const ist=new Date(Date.now()+330*60000);\nconst today=ist.toISOString().slice(0,10);\nconst DRAFT_COLS=['draftId','key','to','name','emailType','variant','subject','body','status','checkNotes','createdDay','sentDay','sentTo'];\nconst pick=(r,cols)=>{const o={};for(const c of cols)o[c]=r[c]===undefined||r[c]===null?(['value','tries','emailsSent'].includes(c)?0:''):r[c];return o;};\n// Marked \"sending\" first, so a second run can never send the same email again.\nreturn $input.all().map(i=>({json:pick({...i.json.draft,status:'sending',sentDay:today},DRAFT_COLS)}));"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000006",
+   "name": "Save claim",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    1540,
+    -140
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "update",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__DRAFTS__",
+     "cachedResultName": "sales_email_drafts_v3"
+    },
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "draftId",
+       "condition": "eq",
+       "keyValue": "={{ $json.draftId }}"
+      },
+      {
+       "keyName": "status",
+       "condition": "eq",
+       "keyValue": "={{ $('Send now?').all()[$itemIndex].json.draft.status }}"
+      }
+     ]
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "draftId": "={{ $json.draftId }}",
+      "key": "={{ $json.key }}",
+      "to": "={{ $json.to }}",
+      "name": "={{ $json.name }}",
+      "emailType": "={{ $json.emailType }}",
+      "variant": "={{ $json.variant }}",
+      "subject": "={{ $json.subject }}",
+      "body": "={{ $json.body }}",
+      "status": "={{ $json.status }}",
+      "checkNotes": "={{ $json.checkNotes }}",
+      "createdDay": "={{ $json.createdDay }}",
+      "sentDay": "={{ $json.sentDay }}",
+      "sentTo": "={{ $json.sentTo }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "draftId",
+       "displayName": "draftId",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "key",
+       "displayName": "key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "to",
+       "displayName": "to",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "name",
+       "displayName": "name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "emailType",
+       "displayName": "emailType",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "variant",
+       "displayName": "variant",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "subject",
+       "displayName": "subject",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "body",
+       "displayName": "body",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "status",
+       "displayName": "status",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "checkNotes",
+       "displayName": "checkNotes",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "createdDay",
+       "displayName": "createdDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentDay",
+       "displayName": "sentDay",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "sentTo",
+       "displayName": "sentTo",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ]
+    },
+    "options": {},
+    "matchType": "allConditions"
+   }
+  },
+  {
+   "id": "31000000-0000-4000-8000-000000000007",
+   "name": "Ready to send",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1360,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const mine=new Set($input.all().map(i=>i.json.draftId).filter(Boolean));\nreturn $('Send now?').all().filter(i=>i.json.draft&&mine.has(i.json.draft.draftId)).map(i=>({json:i.json}));"
+   }
+  },
+  {
+   "id": "80000000-0000-4000-8000-000000000001",
+   "name": "Read contacts again",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1,
+   "position": [
+    1940,
+    320
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "list",
+     "value": "__CONTACTS__",
+     "cachedResultName": "sales_contacts_v3"
+    },
+    "returnAll": true
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  }
+ ],
+ "connections": {
+  "Read settings": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Read settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every 15 minutes": {
+   "main": [
+    [
+     {
+      "node": "Read settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Read drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read drafts": {
+   "main": [
+    [
+     {
+      "node": "Read contacts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read contacts": {
+   "main": [
+    [
+     {
+      "node": "Send gate",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send gate": {
+   "main": [
+    [
+     {
+      "node": "Send now?",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Send report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send now?": {
+   "main": [
+    [
+     {
+      "node": "Claim emails",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Send results",
+      "type": "main",
+      "index": 1
+     }
+    ]
+   ]
+  },
+  "Send email (test mode)": {
+   "main": [
+    [
+     {
+      "node": "Send results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send results": {
+   "main": [
+    [
+     {
+      "node": "Mark results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark results": {
+   "main": [
+    [
+     {
+      "node": "Draft rows",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Read contacts again",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Draft rows": {
+   "main": [
+    [
+     {
+      "node": "Save email drafts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Contact rows": {
+   "main": [
+    [
+     {
+      "node": "Save contacts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Claim emails": {
+   "main": [
+    [
+     {
+      "node": "Save claim",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save claim": {
+   "main": [
+    [
+     {
+      "node": "Ready to send",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ready to send": {
+   "main": [
+    [
+     {
+      "node": "Send email (test mode)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read contacts again": {
+   "main": [
+    [
+     {
+      "node": "Contact rows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Kolkata",
+  "errorWorkflow": "__ERRORS__"
+ }
+}
